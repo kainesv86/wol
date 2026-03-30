@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ESP32: Build",
+      "type": "shell",
+      "command": "./.venv/Scripts/pio.exe",
+      "args": ["run"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "ESP32: Upload",
+      "type": "shell",
+      "command": "./.venv/Scripts/pio.exe",
+      "args": ["run", "-t", "upload"],
+      "problemMatcher": []
+    },
+    {
+      "label": "ESP32: Monitor",
+      "type": "shell",
+      "command": "./.venv/Scripts/pio.exe",
+      "args": ["device", "monitor", "-b", "115200"],
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}
