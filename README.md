@@ -72,11 +72,11 @@ Notes:
 Current settings in [platformio.ini](platformio.ini):
 
 - Board: esp32dev
-- Upload port: COM5
+- Upload port: auto-detected unless you set one explicitly
 - Monitor speed: 115200
 - Extra script: pre:scripts/load_env.py
 
-If your board is on a different port, update upload_port.
+If you need to pin a port manually, run `./.venv/Scripts/pio.exe device list` and set `upload_port` to the detected COM port.
 
 ## 5. How to Run
 
@@ -101,8 +101,15 @@ In the group that matches ALLOWED_GROUP_CHAT_ID:
 - /start: show welcome message
 - /menu: fetch and display device menu
 - /wake <device_name>: send WOL for the specified device
+- wake <device_name>, bat <device_name>, mo <device_name>: plain-text wake commands
+- <device_name>: if the message exactly matches a known device name, firmware sends WOL immediately
 
 If device name is invalid, bot will respond with not found.
+
+Important for group chats:
+
+- If the bot only reacts to slash commands and ignores normal messages, disable BotFather privacy mode with `/setprivacy` for this bot.
+- Without that Telegram setting, firmware cannot read ordinary group chat messages continuously.
 
 ## 7. Expected /devices API Format
 

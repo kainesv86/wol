@@ -53,7 +53,9 @@ static unsigned long lastBlinkMs = 0;
 static bool ledState = false;
 static unsigned long lastReconnectAttemptMs = 0;
 static unsigned long lastTelegramPollMs = 0;
-static const unsigned long TELEGRAM_POLL_INTERVAL_MS = 1000;
+static const unsigned long TELEGRAM_POLL_INTERVAL_MS = 250;
+static const int TELEGRAM_LONG_POLL_SECONDS = 1;
+static const unsigned int TELEGRAM_RESPONSE_TIMEOUT_MS = 1000;
 
 WiFiClientSecure telegramClient;
 UniversalTelegramBot bot(TELEGRAM_BOT_TOKEN, telegramClient);
@@ -199,6 +201,50 @@ bool parseWakeCommand(const String &text, String &targetName)
   return true;
 }
 
+bool extractWakeTarget(const String &text, String &targetName, bool &explicitCommand)
+{
+  String trimmed = text;
+  trimmed.trim();
+  targetName = "";
+  explicitCommand = false;
+
+  if (trimmed.length() == 0)
+  {
+    return false;
+  }
+
+  if (parseWakeCommand(trimmed, targetName))
+  {
+    explicitCommand = true;
+    return true;
+  }
+
+  String lowered = trimmed;
+  lowered.toLowerCase();
+
+  static const char *WAKE_PREFIXES[] = {
+      "wake ",
+      "bat ",
+      "mo ",
+      "turn on ",
+  };
+
+  for (size_t i = 0; i < (sizeof(WAKE_PREFIXES) / sizeof(WAKE_PREFIXES[0])); ++i)
+  {
+    const String prefix = WAKE_PREFIXES[i];
+    if (lowered.startsWith(prefix))
+    {
+      targetName = trimmed.substring(prefix.length());
+      targetName.trim();
+      explicitCommand = true;
+      return true;
+    }
+  }
+
+  targetName = trimmed;
+  return true;
+}
+
 bool parseMacAddress(const String &macText, uint8_t outMac[6])
 {
   int outIndex = 0;
@@ -313,6 +359,67 @@ bool wakeDeviceByName(const String &targetName, String &resultText)
   return false;
 }
 
+bool tryWakeDeviceFromText(const String &text, String &resultText, bool &handled)
+{
+  String targetName;
+  bool explicitCommand = false;
+  handled = false;
+
+  if (!extractWakeTarget(text, targetName, explicitCommand))
+  {
+    return false;
+  }
+
+  if (targetName.length() == 0)
+  {
+    if (explicitCommand)
+    {
+      handled = true;
+      resultText = "Dung cu phap: /wake <ten_thiet_bi>";
+    }
+    return false;
+  }
+
+  DeviceEntry devices[MAX_DEVICES];
+  size_t count = 0;
+  String fetchError;
+  if (!fetchDevices(devices, MAX_DEVICES, count, fetchError))
+  {
+    if (explicitCommand)
+    {
+      handled = true;
+      resultText = fetchError;
+    }
+    return false;
+  }
+
+  for (size_t i = 0; i < count; ++i)
+  {
+    if (!devices[i].name.equalsIgnoreCase(targetName))
+    {
+      continue;
+    }
+
+    handled = true;
+    if (!sendWakeOnLan(devices[i].mac))
+    {
+      resultText = "Khong gui duoc goi WOL cho " + devices[i].name + ".";
+      return false;
+    }
+
+    resultText = "Da gui WOL cho " + devices[i].name + " (" + devices[i].mac + ").";
+    return true;
+  }
+
+  if (explicitCommand)
+  {
+    handled = true;
+    resultText = "Khong tim thay thiet bi: " + targetName;
+  }
+
+  return false;
+}
+
 void handleTelegramUpdates(int messageCount)
 {
   for (int i = 0; i < messageCount; ++i)
@@ -365,17 +472,11 @@ void handleTelegramUpdates(int messageCount)
     }
     else
     {
-      String targetName;
-      if (parseWakeCommand(text, targetName))
+      String result;
+      bool handled = false;
+      tryWakeDeviceFromText(text, result, handled);
+      if (handled)
       {
-        if (targetName.length() == 0)
-        {
-          bot.sendMessage(chatId, "Dung cu phap: /wake <ten_thiet_bi>", "");
-          continue;
-        }
-
-        String result;
-        wakeDeviceByName(targetName, result);
         bot.sendMessage(chatId, result, "");
       }
     }
@@ -424,8 +525,12 @@ void setup()
   delay(500);
 
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   telegramClient.setInsecure();
+  telegramClient.setTimeout(TELEGRAM_RESPONSE_TIMEOUT_MS);
+  bot.longPoll = TELEGRAM_LONG_POLL_SECONDS;
+  bot.waitForResponse = TELEGRAM_RESPONSE_TIMEOUT_MS;
   udp.begin(0);
 
   Serial.println("ESP32 started.");
@@ -454,17 +559,11 @@ void loop()
 
   if (currentStatus == WL_CONNECTED)
   {
-    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(LED_PIN, LOW);
     pollTelegram();
   }
   else
   {
-    const unsigned long now = millis();
-    if (now - lastBlinkMs >= 250)
-    {
-      lastBlinkMs = now;
-      ledState = !ledState;
-      digitalWrite(LED_PIN, ledState ? HIGH : LOW);
-    }
+    digitalWrite(LED_PIN, HIGH);
   }
 }
